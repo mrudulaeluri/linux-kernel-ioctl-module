@@ -1,15 +1,17 @@
 obj-m += kmod.o
 kmod-y += kmod-main.o kmod-ioctl.o
 
-all:
-	make -C /lib/modules/$(shell uname -r)/build M=$(PWD) modules
-	
-clean:
-	make -C /lib/modules/$(shell uname -r)/build M=$(PWD) clean
+KDIR ?= /lib/modules/$(shell uname -r)/build
 
-install: 
+all:
+	$(MAKE) -C $(KDIR) M=$(CURDIR) modules
+
+clean:
+	$(MAKE) -C $(KDIR) M=$(CURDIR) clean
+
+install:
 	sudo rmmod kmod || true
 	sudo insmod kmod.ko
 
-remove: 
+remove:
 	sudo rmmod kmod || true

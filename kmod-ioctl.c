@@ -26,7 +26,7 @@
 #include <linux/cdev.h>
 #include <linux/nospec.h>
 
-#include "../ioctl-defines.h"
+#include "ioctl-defines.h"
 
 #include <linux/vmalloc.h>
 
