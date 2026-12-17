@@ -11,6 +11,7 @@
 #include <linux/fs.h>
 #include <linux/highmem.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <linux/version.h>
@@ -24,8 +25,11 @@ static dev_t            dev = 0;
 static struct class*    kmod_class;
 static struct cdev      kmod_cdev;
 
-/* Offset used by BREAD and BWRITE, shared by every open file. */
-static u64 current_offset;
+/* Per open file: the current offset, and a lock that serialises requests. */
+struct kmod_file {
+	struct mutex lock;
+	u64 offset;
+};
 
 /* Submit one 512-byte bio per sector, waiting for each. */
 static int kmod_submit(struct block_device *bdev, enum req_op op,
@@ -96,6 +100,7 @@ out:
 
 static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 {
+	struct kmod_file *kf = f->private_data;
 	void __user *uarg = (void __user *)arg;
 	struct block_rwoffset_ops rwo;
 	struct block_rw_ops rw;
@@ -108,9 +113,11 @@ static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		if (copy_from_user(&rw, uarg, sizeof(rw)))
 			return -EFAULT;
 		op = cmd == BREAD ? REQ_OP_READ : REQ_OP_WRITE;
-		ret = kmod_do_io(op, current_offset, rw.data, rw.size);
+		mutex_lock(&kf->lock);
+		ret = kmod_do_io(op, kf->offset, rw.data, rw.size);
 		if (!ret)
-			current_offset += rw.size;
+			kf->offset += rw.size;
+		mutex_unlock(&kf->lock);
 		return ret;
 
 	case BREADOFFSET:
@@ -118,9 +125,11 @@ static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 		if (copy_from_user(&rwo, uarg, sizeof(rwo)))
 			return -EFAULT;
 		op = cmd == BREADOFFSET ? REQ_OP_READ : REQ_OP_WRITE;
+		mutex_lock(&kf->lock);
 		ret = kmod_do_io(op, rwo.offset, rwo.data, rwo.size);
 		if (!ret)
-			current_offset = rwo.offset + rwo.size;
+			kf->offset = rwo.offset + rwo.size;
+		mutex_unlock(&kf->lock);
 		return ret;
 
 	default:
@@ -128,22 +137,31 @@ static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
 	}
 }
 
-static int kmod_open(struct inode* inode, struct file* file) {
-    printk("Opened kmod. \n");
-    return 0;
-}
-
-static int kmod_release(struct inode* inode, struct file* file) {
-    printk("Closed kmod. \n");
-    return 0;
-}
-
-static struct file_operations fops = 
+static int kmod_open(struct inode *inode, struct file *file)
 {
-    .owner          = THIS_MODULE,
-    .open           = kmod_open,
-    .release        = kmod_release,
-    .unlocked_ioctl = kmod_ioctl,
+	struct kmod_file *kf = kzalloc(sizeof(*kf), GFP_KERNEL);
+
+	if (!kf)
+		return -ENOMEM;
+	mutex_init(&kf->lock);
+	file->private_data = kf;
+	return 0;
+}
+
+static int kmod_release(struct inode *inode, struct file *file)
+{
+	struct kmod_file *kf = file->private_data;
+
+	mutex_destroy(&kf->lock);
+	kfree(kf);
+	return 0;
+}
+
+static struct file_operations fops = {
+	.owner		= THIS_MODULE,
+	.open		= kmod_open,
+	.release	= kmod_release,
+	.unlocked_ioctl	= kmod_ioctl,
 };
 
 /* Initialize the module for IOCTL commands */
