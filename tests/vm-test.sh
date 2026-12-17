@@ -26,9 +26,11 @@ truncate -s 256M "$DISK"
 trap 'rm -f "$DISK"' EXIT
 
 if [ "$MODE" = bench ]; then
-	CMD="tests/run-bench.sh /dev/sda"
+	CMD="tests/run-bench.sh /dev/vda"
 else
-	CMD="tests/run-tests.sh /dev/sda"
+	CMD="tests/run-tests.sh /dev/vda"
 fi
-vng --run "$KDIR" --memory 2G --cpus 4 --disk "$DISK" --rwdir "$PWD" \
+# A raw virtio disk (/dev/vda in the guest), bypassing the host page cache.
+vng --run "$KDIR" --memory 2G --cpus 4 --rwdir "$PWD" \
+	--qemu-opts="-drive file=$DISK,format=raw,if=virtio,cache=none" \
 	--exec "cd $PWD && $CMD"

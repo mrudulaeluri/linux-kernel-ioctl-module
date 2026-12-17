@@ -27,6 +27,7 @@
 #include <linux/nospec.h>
 
 #include "ioctl-defines.h"
+#include "kmod.h"
 
 #include <linux/vmalloc.h>
 
@@ -39,12 +40,9 @@ static struct cdev      kmod_cdev;
 struct block_rw_ops rw_request;
 struct block_rwoffset_ops rwoffset_request;
 
-bool kmod_ioctl_init(void);
-void kmod_ioctl_teardown(void);
 
 static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg) {
     static unsigned long current_offset = 0;
-    struct file *usb_file;
     struct block_device *bdev;
     struct bio *bio;
     void *kernbuf;
@@ -64,9 +62,7 @@ static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg) {
                 return -ENOMEM;
             if (cmd == BWRITE)
                 if (copy_from_user(kernbuf, rw_request.data, size)) return -EFAULT;
-            usb_file = bdev_file_open_by_path("/dev/sdb", BLK_OPEN_READ | BLK_OPEN_WRITE, NULL, NULL);
-            if (IS_ERR(usb_file)) return -EIO;
-            bdev = file_bdev(usb_file);
+            bdev = file_bdev(kmod_bdev_file);
             for (i = 0; i < size; i += 512) {
                 bio = bio_alloc(bdev, 1, cmd == BREAD ? REQ_OP_READ : REQ_OP_WRITE, GFP_NOIO);
                 bio_set_dev(bio, bdev);
@@ -93,9 +89,7 @@ static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg) {
                 return -ENOMEM;
             if (cmd == BWRITEOFFSET)
                 if (copy_from_user(kernbuf, rwoffset_request.data, size)) return -EFAULT;
-            usb_file = bdev_file_open_by_path("/dev/sdb", BLK_OPEN_READ | BLK_OPEN_WRITE, NULL, NULL);
-            if (IS_ERR(usb_file)) return -EIO;
-            bdev = file_bdev(usb_file);
+            bdev = file_bdev(kmod_bdev_file);
             for (i = 0; i < size; i += 512) {
                 bio = bio_alloc(bdev, 1, cmd == BREADOFFSET ? REQ_OP_READ : REQ_OP_WRITE, GFP_NOIO);
                 bio_set_dev(bio, bdev);
@@ -140,12 +134,12 @@ static struct file_operations fops =
 };
 
 /* Initialize the module for IOCTL commands */
-bool kmod_ioctl_init(void) {
+int kmod_ioctl_init(void) {
 
     /* Allocate a character device. */
     if (alloc_chrdev_region(&dev, 0, 1, "usbaccess") < 0) {
         printk("error: couldn't allocate \'usbaccess\' character device.\n");
-        return false;
+        return -EBUSY;
     }
 
     /* Initialize the chardev with my fops. */
@@ -173,13 +167,13 @@ bool kmod_ioctl_init(void) {
     }
 
     printk("[*] IOCTL device initialization complete.\n");
-    return true;
+    return 0;
 
 classfailed:
     class_destroy(kmod_class);
 cdevfailed:
     unregister_chrdev_region(dev, 1);
-    return false;
+    return -ENODEV;
 }
 
 void kmod_ioctl_teardown(void) {
