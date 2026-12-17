@@ -62,7 +62,11 @@ jobs:
       - name: Build the test kernel (Linux 7.3.9 with KASAN and lockdep)
         run: tests/build-kernel.sh
       - name: checkpatch
-        run: .kernel/linux-7.3.9/scripts/checkpatch.pl --no-tree --strict -f kmod-main.c kmod-ioctl.c kmod.h ioctl-defines.h tests/kmod_test.c tests/kmod_bench.c
+        run: |
+          cp=.kernel/linux-7.3.9/scripts/checkpatch.pl
+          $cp --no-tree --strict -f kmod-main.c kmod-ioctl.c kmod.h ioctl-defines.h
+          # User-space tests: --strict would ask for kernel types (u64)
+          $cp --no-tree -f tests/kmod_test.c tests/kmod_bench.c
       - name: Run the tests in a VM
         run: tests/vm-test.sh 2>&1 | tee vm-test.log
       - name: Check the result
