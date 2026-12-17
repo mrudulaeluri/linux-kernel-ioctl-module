@@ -36,6 +36,6 @@ else
 	CMD="tests/run-tests.sh /dev/vda"
 fi
 # A raw virtio disk (/dev/vda in the guest), bypassing the host page cache.
-vng --run "$KDIR" --memory 2G --cpus 4 --rwdir "$PWD" \
+vng --run "$KDIR" --user root --memory 2G --cpus 4 --rwdir "$PWD" \
 	--qemu-opts="-drive file=$DISK,format=raw,if=virtio,cache=none" \
 	--exec "cd $PWD && $CMD"

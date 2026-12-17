@@ -5,10 +5,10 @@
 # measures throughput for 512 B, 4 KiB, 64 KiB and 1 MiB requests, three runs
 # each, printing the median.
 #
-#   tests/run-bench.sh <scratch block device> [MiB per run, default 64]
+#   tests/run-bench.sh <scratch block device> [MiB per run, default 16]
 set -eu
 DEV=${1:?usage: run-bench.sh <scratch block device> [MiB]}
-MIB=${2:-64}
+MIB=${2:-16}
 cd "$(dirname "$0")/.."
 
 insmod ./kmod.ko device="$DEV" 2>/dev/null || {
