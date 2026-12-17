@@ -14,20 +14,18 @@
 #include <linux/mutex.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
-#include <linux/version.h>
 #include <linux/vmalloc.h>
 
 #include "ioctl-defines.h"
 #include "kmod.h"
 
-/* Device-related definitions */
-static dev_t            dev = 0;
-static struct class*    kmod_class;
-static struct cdev      kmod_cdev;
+static dev_t kmod_dev;
+static struct class *kmod_class;
+static struct cdev kmod_cdev;
 
 /* Per open file: the current offset, and a lock that serialises requests. */
 struct kmod_file {
-	struct mutex lock;
+	struct mutex lock;	/* serialises requests and protects offset */
 	u64 offset;
 };
 
@@ -157,64 +155,60 @@ static int kmod_release(struct inode *inode, struct file *file)
 	return 0;
 }
 
-static struct file_operations fops = {
+static const struct file_operations kmod_fops = {
 	.owner		= THIS_MODULE,
 	.open		= kmod_open,
 	.release	= kmod_release,
 	.unlocked_ioctl	= kmod_ioctl,
 };
 
-/* Initialize the module for IOCTL commands */
-int kmod_ioctl_init(void) {
+int kmod_ioctl_init(void)
+{
+	struct device *dev;
+	int ret;
 
-    /* Allocate a character device. */
-    if (alloc_chrdev_region(&dev, 0, 1, "usbaccess") < 0) {
-        printk("error: couldn't allocate \'usbaccess\' character device.\n");
-        return -EBUSY;
-    }
+	ret = alloc_chrdev_region(&kmod_dev, 0, 1, "usbaccess");
+	if (ret) {
+		pr_err("kmod: cannot allocate a character device number: %d\n", ret);
+		return ret;
+	}
 
-    /* Initialize the chardev with my fops. */
-    cdev_init(&kmod_cdev, &fops);
-    if (cdev_add(&kmod_cdev, dev, 1) < 0) {
-        printk("error: couldn't add kmod_cdev.\n");
-        goto cdevfailed;
-    }
+	cdev_init(&kmod_cdev, &kmod_fops);
+	kmod_cdev.owner = THIS_MODULE;
+	ret = cdev_add(&kmod_cdev, kmod_dev, 1);
+	if (ret) {
+		pr_err("kmod: cannot add the character device: %d\n", ret);
+		goto unregister;
+	}
 
-#if LINUX_VERSION_CODE <= KERNEL_VERSION(6,2,16)
-    if ((kmod_class = class_create(THIS_MODULE, "kmod_class")) == NULL) {
-        printk("error: couldn't create kmod_class.\n");
-        goto cdevfailed;
-    }
-#else
-    if ((kmod_class = class_create("kmod_class")) == NULL) {
-        printk("error: couldn't create kmod_class.\n");
-        goto cdevfailed;
-    }
-#endif
+	kmod_class = class_create("kmod_class");
+	if (IS_ERR(kmod_class)) {
+		ret = PTR_ERR(kmod_class);
+		pr_err("kmod: cannot create the device class: %d\n", ret);
+		goto del_cdev;
+	}
 
-    if ((device_create(kmod_class, NULL, dev, NULL, "kmod")) == NULL) {
-        printk("error: couldn't create device.\n");
-        goto classfailed;
-    }
+	dev = device_create(kmod_class, NULL, kmod_dev, NULL, "kmod");
+	if (IS_ERR(dev)) {
+		ret = PTR_ERR(dev);
+		pr_err("kmod: cannot create /dev/kmod: %d\n", ret);
+		goto destroy_class;
+	}
+	return 0;
 
-    printk("[*] IOCTL device initialization complete.\n");
-    return 0;
-
-classfailed:
-    class_destroy(kmod_class);
-cdevfailed:
-    unregister_chrdev_region(dev, 1);
-    return -ENODEV;
+destroy_class:
+	class_destroy(kmod_class);
+del_cdev:
+	cdev_del(&kmod_cdev);
+unregister:
+	unregister_chrdev_region(kmod_dev, 1);
+	return ret;
 }
 
-void kmod_ioctl_teardown(void) {
-    /* Destroy the classes too (IOCTL-specific). */
-    if (kmod_class) {
-        device_destroy(kmod_class, dev);
-        class_destroy(kmod_class);
-    }
-    cdev_del(&kmod_cdev);
-    unregister_chrdev_region(dev,1);
-
-    printk("[*] IOCTL device teardown complete.\n");
+void kmod_ioctl_teardown(void)
+{
+	device_destroy(kmod_class, kmod_dev);
+	class_destroy(kmod_class);
+	cdev_del(&kmod_cdev);
+	unregister_chrdev_region(kmod_dev, 1);
 }

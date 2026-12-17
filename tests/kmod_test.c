@@ -28,6 +28,7 @@
 #include "../ioctl-defines.h"
 
 #define SECTOR 512u
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define MAGIC 0x6b6d6f64u /* "kmod" */
 
 static const char *ctl_path;
@@ -36,7 +37,6 @@ static uint64_t dev_size;
 static unsigned int max_req = 1u << 20;
 static int n_pass, n_fail;
 
-__attribute__((format(printf, 2, 3)))
 static void check(int cond, const char *fmt, ...)
 {
 	va_list ap;
@@ -273,7 +273,7 @@ static void test_invalid(int fd)
 	unsigned int i;
 	int ret;
 
-	for (i = 0; i < sizeof(bad_sizes) / sizeof(bad_sizes[0]); i++) {
+	for (i = 0; i < ARRAY_SIZE(bad_sizes); i++) {
 		ret = rw_off(fd, BREADOFFSET, b, bad_sizes[i], 0);
 		check(ret == -EINVAL, "read of size %u is rejected (ret %d)",
 		      bad_sizes[i], ret);
