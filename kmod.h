@@ -6,6 +6,8 @@
 
 /* The block device opened at load time and released at unload. */
 extern struct file *kmod_bdev_file;
+/* Largest request accepted, in bytes (module parameter). */
+extern unsigned int kmod_max_request;
 
 int kmod_ioctl_init(void);
 void kmod_ioctl_teardown(void);

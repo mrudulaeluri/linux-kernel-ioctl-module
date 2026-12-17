@@ -8,6 +8,7 @@
 #include <linux/fs.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
+#include <linux/sizes.h>
 
 #include "kmod.h"
 
@@ -20,11 +21,22 @@ static char *device = "/dev/sdb";
 module_param(device, charp, 0444);
 MODULE_PARM_DESC(device, "Path of the block device to access (default /dev/sdb)");
 
+unsigned int kmod_max_request = SZ_1M;
+module_param_named(max_request, kmod_max_request, uint, 0444);
+MODULE_PARM_DESC(max_request,
+		 "Largest request in bytes, a multiple of 512 up to 64 MiB (default 1 MiB)");
+
 struct file *kmod_bdev_file;
 
 static int __init kmod_init(void)
 {
 	int ret;
+
+	if (kmod_max_request < SECTOR_SIZE || kmod_max_request > SZ_64M ||
+	    !IS_ALIGNED(kmod_max_request, SECTOR_SIZE)) {
+		pr_err("kmod: max_request must be a multiple of 512 between 512 and 64 MiB\n");
+		return -EINVAL;
+	}
 
 	/* Exclusive open: nothing else can mount or claim the device. */
 	kmod_bdev_file = bdev_file_open_by_path(device,

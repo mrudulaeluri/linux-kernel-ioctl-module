@@ -1,119 +1,132 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * The /dev/kmod character device: translates read and write requests into
+ * bios on the block device opened at load time.
+ */
+#include <linux/bio.h>
 #include <linux/blkdev.h>
-#include <linux/completion.h>
-#include <linux/dcache.h>
-#include <linux/delay.h>
-#include <linux/device.h>
-#include <linux/fcntl.h>
-#include <linux/file.h>
-#include <linux/fs.h>
-#include <linux/kref.h>
-#include <linux/kthread.h>
-#include <linux/limits.h>
-#include <linux/rwsem.h>
-#include <linux/slab.h>
-#include <linux/spinlock.h>
-#include <linux/string.h>
-#include <linux/freezer.h>
-#include <linux/module.h>
-#include <linux/uaccess.h>
-
-#include <linux/ioctl.h>
-
-#include <linux/usb/ch9.h>
-#include <linux/usb/gadget.h>
-#include <linux/usb/composite.h>
-
 #include <linux/cdev.h>
-#include <linux/nospec.h>
+#include <linux/device.h>
+#include <linux/err.h>
+#include <linux/fs.h>
+#include <linux/highmem.h>
+#include <linux/module.h>
+#include <linux/slab.h>
+#include <linux/uaccess.h>
+#include <linux/version.h>
+#include <linux/vmalloc.h>
 
 #include "ioctl-defines.h"
 #include "kmod.h"
-
-#include <linux/vmalloc.h>
 
 /* Device-related definitions */
 static dev_t            dev = 0;
 static struct class*    kmod_class;
 static struct cdev      kmod_cdev;
 
-/* Buffers for different operation requests */
-struct block_rw_ops rw_request;
-struct block_rwoffset_ops rwoffset_request;
+/* Offset used by BREAD and BWRITE, shared by every open file. */
+static u64 current_offset;
 
+/* Submit one 512-byte bio per sector, waiting for each. */
+static int kmod_submit(struct block_device *bdev, enum req_op op,
+		       sector_t sector, void *buf, u32 size)
+{
+	u32 done;
+	int ret;
 
-static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg) {
-    static unsigned long current_offset = 0;
-    struct block_device *bdev;
-    struct bio *bio;
-    void *kernbuf;
-    unsigned int size;
-    unsigned int offset;
-    int i, ret;
-    
-    switch (cmd)
-    {
-        case BREAD:
-        case BWRITE:
-            if (copy_from_user(&rw_request, (void __user *)arg, sizeof(rw_request)))
-                return -EFAULT;
-            size = rw_request.size;
-            kernbuf = vmalloc(size);
-            if (!kernbuf)
-                return -ENOMEM;
-            if (cmd == BWRITE)
-                if (copy_from_user(kernbuf, rw_request.data, size)) return -EFAULT;
-            bdev = file_bdev(kmod_bdev_file);
-            for (i = 0; i < size; i += 512) {
-                bio = bio_alloc(bdev, 1, cmd == BREAD ? REQ_OP_READ : REQ_OP_WRITE, GFP_NOIO);
-                bio_set_dev(bio, bdev);
-                bio->bi_iter.bi_sector = current_offset / 512 + i / 512;
-                bio->bi_opf = cmd == BREAD ? REQ_OP_READ : REQ_OP_WRITE;
-                bio_add_page(bio, vmalloc_to_page(kernbuf + i), min(512U, size - i), offset_in_page(kernbuf + i));
-                submit_bio_wait(bio);
-                bio_put(bio);
-            }
-            if (cmd == BREAD)
-                if (copy_to_user(rw_request.data, kernbuf, size)) return -EFAULT;
-            current_offset += size;
-            vfree(kernbuf);
-            break;
+	for (done = 0; done < size; done += SECTOR_SIZE) {
+		void *p = buf + done;
+		struct bio *bio;
 
-        case BREADOFFSET:
-        case BWRITEOFFSET:
-            if (copy_from_user(&rwoffset_request, (void __user *)arg, sizeof(rwoffset_request)))
-                return -EFAULT;
-            size = rwoffset_request.size;
-            offset = rwoffset_request.offset;
-            kernbuf = vmalloc(size);
-            if (!kernbuf)
-                return -ENOMEM;
-            if (cmd == BWRITEOFFSET)
-                if (copy_from_user(kernbuf, rwoffset_request.data, size)) return -EFAULT;
-            bdev = file_bdev(kmod_bdev_file);
-            for (i = 0; i < size; i += 512) {
-                bio = bio_alloc(bdev, 1, cmd == BREADOFFSET ? REQ_OP_READ : REQ_OP_WRITE, GFP_NOIO);
-                bio_set_dev(bio, bdev);
-                bio->bi_iter.bi_sector = offset / 512 + i / 512;
-                bio->bi_opf = cmd == BREADOFFSET ? REQ_OP_READ : REQ_OP_WRITE;
-                bio_add_page(bio, vmalloc_to_page(kernbuf + i), min(512U, size - i), offset_in_page(kernbuf + i));
-                submit_bio_wait(bio);
-                bio_put(bio);
-            }
-            if (cmd == BREADOFFSET)
-                if (copy_to_user(rwoffset_request.data, kernbuf, size)) return -EFAULT;
-            current_offset = offset + size;
-            vfree(kernbuf);
-            break;
-
-        default: 
-            printk("Error: incorrect operation requested, returning.\n");
-            return -1;
-    }
-
-    return 0;
+		bio = bio_alloc(bdev, 1, op, GFP_KERNEL);
+		if (!bio)
+			return -ENOMEM;
+		bio->bi_iter.bi_sector = sector + (done >> SECTOR_SHIFT);
+		if (bio_add_page(bio, vmalloc_to_page(p), SECTOR_SIZE,
+				 offset_in_page(p)) != SECTOR_SIZE) {
+			bio_put(bio);
+			return -EIO;
+		}
+		ret = submit_bio_wait(bio);
+		bio_put(bio);
+		if (ret)
+			return ret;
+	}
+	return 0;
 }
 
+/* Validate a request, then move @size bytes between @ubuf and the device. */
+static int kmod_do_io(enum req_op op, u64 offset, char __user *ubuf, u32 size)
+{
+	struct block_device *bdev = file_bdev(kmod_bdev_file);
+	u64 dev_bytes = bdev_nr_bytes(bdev);
+	u32 align = max_t(u32, SECTOR_SIZE, bdev_logical_block_size(bdev));
+	void *buf;
+	int ret;
 
+	if (!size || size > kmod_max_request || !IS_ALIGNED(size, align))
+		return -EINVAL;
+	if (!IS_ALIGNED(offset, align) || offset >= dev_bytes ||
+	    size > dev_bytes - offset)
+		return -EINVAL;
+
+	buf = vmalloc(size);
+	if (!buf)
+		return -ENOMEM;
+
+	if (op == REQ_OP_WRITE) {
+		if (copy_from_user(buf, ubuf, size)) {
+			ret = -EFAULT;
+			goto out;
+		}
+		flush_kernel_vmap_range(buf, size);
+	}
+
+	ret = kmod_submit(bdev, op, offset >> SECTOR_SHIFT, buf, size);
+
+	if (!ret && op == REQ_OP_READ) {
+		invalidate_kernel_vmap_range(buf, size);
+		if (copy_to_user(ubuf, buf, size))
+			ret = -EFAULT;
+	}
+out:
+	vfree(buf);
+	return ret;
+}
+
+static long kmod_ioctl(struct file *f, unsigned int cmd, unsigned long arg)
+{
+	void __user *uarg = (void __user *)arg;
+	struct block_rwoffset_ops rwo;
+	struct block_rw_ops rw;
+	enum req_op op;
+	long ret;
+
+	switch (cmd) {
+	case BREAD:
+	case BWRITE:
+		if (copy_from_user(&rw, uarg, sizeof(rw)))
+			return -EFAULT;
+		op = cmd == BREAD ? REQ_OP_READ : REQ_OP_WRITE;
+		ret = kmod_do_io(op, current_offset, rw.data, rw.size);
+		if (!ret)
+			current_offset += rw.size;
+		return ret;
+
+	case BREADOFFSET:
+	case BWRITEOFFSET:
+		if (copy_from_user(&rwo, uarg, sizeof(rwo)))
+			return -EFAULT;
+		op = cmd == BREADOFFSET ? REQ_OP_READ : REQ_OP_WRITE;
+		ret = kmod_do_io(op, rwo.offset, rwo.data, rwo.size);
+		if (!ret)
+			current_offset = rwo.offset + rwo.size;
+		return ret;
+
+	default:
+		return -ENOTTY;
+	}
+}
 
 static int kmod_open(struct inode* inode, struct file* file) {
     printk("Opened kmod. \n");
