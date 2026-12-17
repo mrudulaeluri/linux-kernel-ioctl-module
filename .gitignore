@@ -10,5 +10,4 @@ modules.order
 .tmp_versions/
 tests/kmod_test
 tests/kmod_bench
-results/*.log
 .kernel/

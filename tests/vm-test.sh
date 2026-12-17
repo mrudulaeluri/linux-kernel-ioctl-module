@@ -6,16 +6,21 @@
 # tests (or the benchmark) inside it. Nothing touches a host disk.
 #
 #   tests/vm-test.sh          # tests, on a freshly built debug kernel
-#   tests/vm-test.sh bench    # benchmark (use a kernel without debugging)
+#   tests/vm-test.sh bench    # benchmark, on a kernel without debugging options
 #
 # KDIR selects an already built kernel tree; without it, tests/build-kernel.sh
-# downloads and builds the debug test kernel into .kernel/ first.    # benchmark
+# downloads and builds the kernel into .kernel/ first.
 #
 # Needs: virtme-ng (vng), qemu-system-x86_64, and ideally /dev/kvm.
 set -eu
 cd "$(dirname "$0")/.."
-KDIR=${KDIR:-$(tests/build-kernel.sh)}
 MODE=${1:-test}
+if [ -z "${KDIR:-}" ]; then
+	# Benchmarks run on a kernel without KASAN and lockdep, which would
+	# otherwise dominate the timings.
+	[ "$MODE" = bench ] && export KERNEL_DEBUG=0
+	KDIR=$(tests/build-kernel.sh)
+fi
 
 make KDIR="$KDIR"
 cc -O2 -Wall -Wextra -o tests/kmod_test tests/kmod_test.c
