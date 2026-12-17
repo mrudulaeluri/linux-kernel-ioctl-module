@@ -29,23 +29,40 @@ struct kmod_file {
 	u64 offset;
 };
 
-/* Submit one 512-byte bio per sector, waiting for each. */
+/*
+ * Move @size bytes between the vmalloc buffer @buf and the device, starting
+ * at @sector. Each bio carries as many pages as it can hold (up to
+ * BIO_MAX_VECS); the block layer splits it further if the device needs
+ * that. Bios are submitted one after another and each is waited for.
+ */
 static int kmod_submit(struct block_device *bdev, enum req_op op,
 		       sector_t sector, void *buf, u32 size)
 {
-	u32 done;
+	u32 done = 0;
 	int ret;
 
-	for (done = 0; done < size; done += SECTOR_SIZE) {
-		void *p = buf + done;
+	while (done < size) {
+		unsigned int pages = DIV_ROUND_UP(size - done, PAGE_SIZE);
 		struct bio *bio;
 
-		bio = bio_alloc(bdev, 1, op, GFP_KERNEL);
+		bio = bio_alloc(bdev, min_t(unsigned int, pages, BIO_MAX_VECS),
+				op, GFP_KERNEL);
 		if (!bio)
 			return -ENOMEM;
 		bio->bi_iter.bi_sector = sector + (done >> SECTOR_SHIFT);
-		if (bio_add_page(bio, vmalloc_to_page(p), SECTOR_SIZE,
-				 offset_in_page(p)) != SECTOR_SIZE) {
+
+		while (done < size) {
+			void *p = buf + done;
+			u32 len = min_t(u32, size - done,
+					PAGE_SIZE - offset_in_page(p));
+
+			if (bio_add_page(bio, vmalloc_to_page(p), len,
+					 offset_in_page(p)) != len)
+				break;
+			done += len;
+		}
+		if (!bio->bi_iter.bi_size) {
+			/* Not even one page fitted: cannot make progress. */
 			bio_put(bio);
 			return -EIO;
 		}
