@@ -1,0 +1,78 @@
+make -C /work/linux-7.3.9 M=/work/src/linux-kernel-ioctl-module modules
+make[1]: Entering directory '/work/linux-7.3.9'
+make[2]: Entering directory '/work/src/linux-kernel-ioctl-module'
+  CC [M]  kmod-main.o
+  CC [M]  kmod-ioctl.o
+  LD [M]  kmod.o
+  MODPOST Module.symvers
+  CC [M]  kmod.mod.o
+  CC [M]  .module-common.o
+  LD [M]  kmod.ko
+make[2]: Leaving directory '/work/src/linux-kernel-ioctl-module'
+make[1]: Leaving directory '/work/linux-7.3.9'
+== insmod kmod.ko device=/dev/vda
+== functional tests
+# device /dev/vda, 268435456 bytes; max request 1048576 bytes
+ok 1 - explicit offset: write 512 B at 8388608 (ret 0)
+ok 2 - explicit offset: read back 512 B at 8388608 matches byte for byte (ret 0)
+ok 3 - explicit offset: data is on the disk at 8388608
+ok 4 - explicit offset: write 4096 B at 8388608 (ret 0)
+ok 5 - explicit offset: read back 4096 B at 8388608 matches byte for byte (ret 0)
+ok 6 - explicit offset: data is on the disk at 8388608
+ok 7 - explicit offset: write 65536 B at 8388608 (ret 0)
+ok 8 - explicit offset: read back 65536 B at 8388608 matches byte for byte (ret 0)
+ok 9 - explicit offset: data is on the disk at 8388608
+ok 10 - explicit offset: write 1048576 B at 8388608 (ret 0)
+ok 11 - explicit offset: read back 1048576 B at 8388608 matches byte for byte (ret 0)
+ok 12 - explicit offset: data is on the disk at 8388608
+ok 13 - current offset: seed write at 16777216
+ok 14 - current offset: BWRITE 4 KiB (ret 0)
+ok 15 - current offset: second BWRITE advances (ret 0)
+ok 16 - current offset: BWRITEs landed right after the seed write
+ok 17 - current offset: BREADOFFSET re-positions (ret 0)
+ok 18 - current offset: BREAD continues where the last request ended
+ok 19 - current offset: second BREAD advances
+ok 20 - first sector: write 512 B at 0 (ret 0)
+ok 21 - first sector: read back 512 B at 0 matches byte for byte (ret 0)
+ok 22 - first sector: data is on the disk at 0
+ok 23 - last sector: write 512 B at 268434944 (ret 0)
+ok 24 - last sector: read back 512 B at 268434944 matches byte for byte (ret 0)
+ok 25 - last sector: data is on the disk at 268434944
+ok 26 - request ending at the device end: write 4096 B at 268431360 (ret 0)
+ok 27 - request ending at the device end: read back 4096 B at 268431360 matches byte for byte (ret 0)
+ok 28 - request ending at the device end: data is on the disk at 268431360
+ok 29 - write crossing the device end is rejected (ret -22)
+ok 30 - read at the device end is rejected (ret -22)
+ok 31 - read past the device end is rejected (ret -22)
+ok 32 - position the current offset at the last sector
+ok 33 - current-offset write crossing the device end is rejected (ret -22)
+ok 34 - offset 4 GiB + 512 on a smaller disk is rejected, not wrapped (ret -22)
+ok 35 - read of size 0 is rejected (ret -22)
+ok 36 - write of size 0 is rejected (ret -22)
+ok 37 - read of size 100 is rejected (ret -22)
+ok 38 - write of size 100 is rejected (ret -22)
+ok 39 - read of size 513 is rejected (ret -22)
+ok 40 - write of size 513 is rejected (ret -22)
+ok 41 - read of size 1049088 is rejected (ret -22)
+ok 42 - write of size 1049088 is rejected (ret -22)
+ok 43 - read of size 2097152 is rejected (ret -22)
+ok 44 - write of size 2097152 is rejected (ret -22)
+ok 45 - current-offset read of size 0 is rejected (ret -22)
+ok 46 - unaligned offset 100 is rejected (ret -22)
+ok 47 - unaligned offset 4097 is rejected (ret -22)
+ok 48 - unknown command returns ENOTTY (ret -25)
+ok 49 - bad request pointer returns EFAULT (ret -14)
+ok 50 - bad write buffer returns EFAULT (ret -14)
+ok 51 - bad read buffer returns EFAULT (ret -14)
+ok 52 - after rejected requests: write 4096 B at 25165824 (ret 0)
+ok 53 - after rejected requests: read back 4096 B at 25165824 matches byte for byte (ret 0)
+ok 54 - after rejected requests: data is on the disk at 25165824
+ok 55 - 8 processes with their own open file stream through their own regions without corruption (0 failed)
+ok 56 - 8 processes sharing one open file: 256 reads got distinct whole blocks (torn 0, duplicate 0, missing 0)
+1..56
+# passed 56, failed 0
+== rmmod kmod
+unload: ok
+kmemleak: 0 unreferenced objects
+kernel reports: 0
+RESULT: PASS

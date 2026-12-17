@@ -1,0 +1,17 @@
+make -C /work/k/linux-7.3.9-nodebug M=/work/src/linux-kernel-ioctl-module modules
+make[1]: Entering directory '/work/k/linux-7.3.9-nodebug'
+make[2]: Entering directory '/work/src/linux-kernel-ioctl-module'
+  CC [M]  kmod-main.o
+  CC [M]  kmod-ioctl.o
+  LD [M]  kmod.o
+  MODPOST Module.symvers
+  CC [M]  kmod.mod.o
+  CC [M]  .module-common.o
+  LD [M]  kmod.ko
+make[2]: Leaving directory '/work/src/linux-kernel-ioctl-module'
+make[1]: Leaving directory '/work/k/linux-7.3.9-nodebug'
+size         write_MBps    read_MBps
+512                 0.6          1.0
+4096                7.9          7.5
+65536             113.3        113.6
+1048576           768.9        877.0

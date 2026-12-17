@@ -1,0 +1,276 @@
+M  ioctl-defines.h
+M  kmod-ioctl.c
+M  kmod-main.c
+make -C /work/linux-7.3.9 M=/work/src/linux-kernel-ioctl-module modules
+make[1]: Entering directory '/work/linux-7.3.9'
+make[2]: Entering directory '/work/src/linux-kernel-ioctl-module'
+  CC [M]  kmod-main.o
+kmod-main.c:33:21: warning: 'usb_file' defined but not used [-Wunused-variable]
+   33 | static struct file *usb_file = NULL;
+      |                     ^~~~~~~~
+kmod-main.c:32:20: warning: 'usb_bio' defined but not used [-Wunused-variable]
+   32 | static struct bio *usb_bio = NULL;
+      |                    ^~~~~~~
+kmod-main.c:31:29: warning: 'bdevice' defined but not used [-Wunused-variable]
+   31 | static struct block_device *bdevice = NULL;
+      |                             ^~~~~~~
+  CC [M]  kmod-ioctl.o
+kmod-ioctl.c: In function 'kmod_ioctl':
+kmod-ioctl.c:53:12: warning: unused variable 'ret' [-Wunused-variable]
+   53 |     int i, ret;
+      |            ^~~
+kmod-ioctl.c:75:17: warning: ignoring return value of 'bio_add_page' declared with attribute 'warn_unused_result' [-Wunused-result]
+   75 |                 bio_add_page(bio, vmalloc_to_page(kernbuf + i), min(512U, size - i), offset_in_page(kernbuf + i));
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+kmod-ioctl.c:104:17: warning: ignoring return value of 'bio_add_page' declared with attribute 'warn_unused_result' [-Wunused-result]
+  104 |                 bio_add_page(bio, vmalloc_to_page(kernbuf + i), min(512U, size - i), offset_in_page(kernbuf + i));
+      |                 ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  LD [M]  kmod.o
+  MODPOST Module.symvers
+  CC [M]  kmod.mod.o
+  CC [M]  .module-common.o
+  LD [M]  kmod.ko
+make[2]: Leaving directory '/work/src/linux-kernel-ioctl-module'
+make[1]: Leaving directory '/work/linux-7.3.9'
+== insmod kmod.ko device=/dev/vda
+== functional tests
+# device /dev/vda, 268435456 bytes; max request 1048576 bytes
+ok 1 - explicit offset: write 512 B at 8388608 (ret 0)
+ok 2 - explicit offset: read back 512 B at 8388608 matches byte for byte (ret 0)
+ok 3 - explicit offset: data is on the disk at 8388608
+ok 4 - explicit offset: write 4096 B at 8388608 (ret 0)
+ok 5 - explicit offset: read back 4096 B at 8388608 matches byte for byte (ret 0)
+ok 6 - explicit offset: data is on the disk at 8388608
+ok 7 - explicit offset: write 65536 B at 8388608 (ret 0)
+ok 8 - explicit offset: read back 65536 B at 8388608 matches byte for byte (ret 0)
+ok 9 - explicit offset: data is on the disk at 8388608
+ok 10 - explicit offset: write 1048576 B at 8388608 (ret 0)
+ok 11 - explicit offset: read back 1048576 B at 8388608 matches byte for byte (ret 0)
+ok 12 - explicit offset: data is on the disk at 8388608
+ok 13 - current offset: seed write at 16777216
+ok 14 - current offset: BWRITE 4 KiB (ret 0)
+ok 15 - current offset: second BWRITE advances (ret 0)
+ok 16 - current offset: BWRITEs landed right after the seed write
+ok 17 - current offset: BREADOFFSET re-positions (ret 0)
+ok 18 - current offset: BREAD continues where the last request ended
+ok 19 - current offset: second BREAD advances
+ok 20 - first sector: write 512 B at 0 (ret 0)
+ok 21 - first sector: read back 512 B at 0 matches byte for byte (ret 0)
+ok 22 - first sector: data is on the disk at 0
+ok 23 - last sector: write 512 B at 268434944 (ret 0)
+ok 24 - last sector: read back 512 B at 268434944 matches byte for byte (ret 0)
+ok 25 - last sector: data is on the disk at 268434944
+ok 26 - request ending at the device end: write 4096 B at 268431360 (ret 0)
+ok 27 - request ending at the device end: read back 4096 B at 268431360 matches byte for byte (ret 0)
+ok 28 - request ending at the device end: data is on the disk at 268431360
+not ok 29 - write crossing the device end is rejected (ret 0)
+not ok 30 - read at the device end is rejected (ret 0)
+not ok 31 - read past the device end is rejected (ret 0)
+ok 32 - position the current offset at the last sector
+not ok 33 - current-offset write crossing the device end is rejected (ret 0)
+not ok 34 - offset 4 GiB + 512 on a smaller disk is rejected, not wrapped (ret -75)
+not ok 35 - read of size 0 is rejected (ret -12)
+not ok 36 - write of size 0 is rejected (ret -12)
+not ok 37 - read of size 100 is rejected (ret 0)
+not ok 38 - write of size 100 is rejected (ret 0)
+not ok 39 - read of size 513 is rejected (ret 0)
+not ok 40 - write of size 513 is rejected (ret 0)
+not ok 41 - read of size 1049088 is rejected (ret 0)
+not ok 42 - write of size 1049088 is rejected (ret 0)
+not ok 43 - read of size 2097152 is rejected (ret 0)
+not ok 44 - write of size 2097152 is rejected (ret 0)
+not ok 45 - current-offset read of size 0 is rejected (ret -12)
+not ok 46 - unaligned offset 100 is rejected (ret 0)
+not ok 47 - unaligned offset 4097 is rejected (ret 0)
+not ok 48 - unknown command returns ENOTTY (ret -1)
+ok 49 - bad request pointer returns EFAULT (ret -14)
+ok 50 - bad write buffer returns EFAULT (ret -14)
+ok 51 - bad read buffer returns EFAULT (ret -14)
+ok 52 - after rejected requests: write 4096 B at 25165824 (ret 0)
+ok 53 - after rejected requests: read back 4096 B at 25165824 matches byte for byte (ret 0)
+ok 54 - after rejected requests: data is on the disk at 25165824
+not ok 55 - 8 processes with their own open file stream through their own regions without corruption (8 failed)
+not ok 56 - 8 processes sharing one open file: 256 reads got distinct whole blocks (torn 253, duplicate 1, missing 254)
+1..56
+# passed 35, failed 21
+== rmmod kmod
+unload: ok
+== kmemleak report
+unreferenced object 0xffff888006774700 (size 344):
+  comm "kmod_test", pid 120, jiffies 4294744352
+  hex dump (first 32 bytes):
+    00 00 00 00 ad 4e ad de ff ff ff ff e9 67 9c 37  .....N.......g.7
+    ff ff ff ff ff ff ff ff 80 e7 02 b8 ff ff ff ff  ................
+  backtrace (crc a3cde167):
+    kmem_cache_alloc_noprof+0x3e6/0x580
+    alloc_empty_file_noaccount+0x2f/0xc0
+    alloc_file_pseudo_noaccount+0x158/0x240
+    bdev_file_open_by_dev+0xa5/0x150
+    bdev_file_open_by_path+0xd3/0x2b0
+    0xffffffffc040c13f
+    __x64_sys_ioctl+0x120/0x1a0
+    do_syscall_64+0xfc/0x5f0
+    entry_SYSCALL_64_after_hwframe+0x77/0x7f
+unreferenced object 0xffff8880051a4fc0 (size 344):
+  comm "kmod_test", pid 120, jiffies 4294744358
+  hex dump (first 32 bytes):
+    00 00 00 00 ad 4e ad de ff ff ff ff a5 01 0c 07  .....N..........
+    ff ff ff ff ff ff ff ff 80 e7 02 b8 ff ff ff ff  ................
+  backtrace (crc 79bd509e):
+    kmem_cache_alloc_noprof+0x3e6/0x580
+    alloc_empty_file_noaccount+0x2f/0xc0
+    alloc_file_pseudo_noaccount+0x158/0x240
+    bdev_file_open_by_dev+0xa5/0x150
+    bdev_file_open_by_path+0xd3/0x2b0
+    0xffffffffc040c13f
+    __x64_sys_ioctl+0x120/0x1a0
+    do_syscall_64+0xfc/0x5f0
+    entry_SYSCALL_64_after_hwframe+0x77/0x7f
+unreferenced object 0xffff8880051a4c40 (size 344):
+  comm "kmod_test", pid 120, jiffies 4294744363
+  hex dump (first 32 bytes):
+    00 00 00 00 ad 4e ad de ff ff ff ff 00 00 00 00  .....N..........
+    ff ff ff ff ff ff ff ff 80 e7 02 b8 ff ff ff ff  ................
+  backtrace (crc 644608b9):
+    kmem_cache_alloc_noprof+0x3e6/0x580
+    alloc_empty_file_noaccount+0x2f/0xc0
+    alloc_file_pseudo_noaccount+0x158/0x240
+    bdev_file_open_by_dev+0xa5/0x150
+    bdev_file_open_by_path+0xd3/0x2b0
+    0xffffffffc040c13f
+    __x64_sys_ioctl+0x120/0x1a0
+    do_syscall_64+0xfc/0x5f0
+    entry_SYSCALL_64_after_hwframe+0x77/0x7f
+unreferenced object 0xffff8880051a5180 (size 344):
+  comm "kmod_test", pid 120, jiffies 4294744372
+  hex dump (first 32 bytes):
+    00 00 00 00 ad 4e ad de ff ff ff ff 00 00 00 00  .....N..........
+    ff ff ff ff ff ff ff ff 80 e7 02 b8 ff ff ff ff  ................
+  backtrace (crc 2431c762):
+    kmem_cache_alloc_noprof+0x3e6/0x580
+    alloc_empty_file_noaccount+0x2f/0xc0
+    alloc_file_pseudo_noaccount+0x158/0x240
+    bdev_file_open_by_dev+0xa5/0x150
+    bdev_file_open_by_path+0xd3/0x2b0
+    0xffffffffc040c13f
+    __x64_sys_ioctl+0x120/0x1a0
+    do_syscall_64+0xfc/0x5f0
+    entry_SYSCALL_64_after_hwframe+0x77/0x7f
+unreferenced object 0xffff8880051a5500 (size 344):
+  comm "kmod_test", pid 120, jiffies 4294744379
+  hex dump (first 32 bytes):
+    00 00 00 00 ad 4e ad de ff ff ff ff 00 00 00 00  .....N..........
+    ff ff ff ff ff ff ff ff 80 e7 02 b8 ff ff ff ff  ................
+  backtrace (crc b44f955f):
+    kmem_cache_alloc_noprof+0x3e6/0x580
+    alloc_empty_file_noaccount+0x2f/0xc0
+    alloc_file_pseudo_noaccount+0x158/0x240
+    bdev_file_open_by_dev+0xa5/0x150
+    bdev_file_open_by_path+0xd3/0x2b0
+    0xffffffffc040c13f
+    __x64_sys_ioctl+0x120/0x1a0
+    do_syscall_64+0xfc/0x5f0
+    entry_SYSCALL_64_after_hwframe+0x77/0x7f
+unreferenced object 0xffff8880050bf500 (size 344):
+  comm "kmod_test", pid 120, jiffies 4294744510
+  hex dump (first 32 bytes):
+    00 00 00 00 ad 4e ad de ff ff ff ff 00 00 00 00  .....N..........
+    ff ff ff ff ff ff ff ff 80 e7 02 b8 ff ff ff ff  ................
+  backtrace (crc 95234ccb):
+    kmem_cache_alloc_noprof+0x3e6/0x580
+    alloc_empty_file_noaccount+0x2f/0xc0
+    alloc_file_pseudo_noaccount+0x158/0x240
+    bdev_file_open_by_dev+0xa5/0x150
+    bdev_file_open_by_path+0xd3/0x2b0
+    0xffffffffc040c13f
+    __x64_sys_ioctl+0x120/0x1a0
+    do_syscall_64+0xfc/0x5f0
+    entry_SYSCALL_64_after_hwframe+0x77/0x7f
+[... 4222 more unreferenced objects omitted to keep this file small. Of all 4228: 4226 are struct file objects allocated by bdev_file_open_by_path() from the ioctl handler, 2 are vmalloc buffers ...]
+kmemleak: 4228 unreferenced objects
+kernel reports: 1
+== kernel log
+[   80.405464] kmod: loading out-of-tree module taints kernel.
+[   80.411115] Hello World!
+[   80.412913] [*] IOCTL device initialization complete.
+[   80.464711] Opened kmod. 
+[   84.186169] kmod_test: attempt to access beyond end of device
+               vda: rw=2049, sector=524288, nr_sectors = 1 limit=524288
+[   84.186471] kmod_test: attempt to access beyond end of device
+               vda: rw=2048, sector=524288, nr_sectors = 1 limit=524288
+[   84.186708] kmod_test: attempt to access beyond end of device
+               vda: rw=2048, sector=540672, nr_sectors = 1 limit=524288
+[   84.189157] kmod_test: attempt to access beyond end of device
+               vda: rw=2049, sector=524288, nr_sectors = 1 limit=524288
+[   84.190325] ------------[ cut here ]------------
+[   84.190331] WARNING: mm/vmalloc.c:4037 at __vmalloc_node_range_noprof+0xd53/0x1030, CPU#2: kmod_test/120
+[   84.190351] Modules linked in: kmod(O)
+[   84.190364] CPU: 2 UID: 0 PID: 120 Comm: kmod_test Tainted: G           O        7.3.9 #1 PREEMPT(lazy) 
+[   84.190371] Tainted: [O]=OOT_MODULE
+[   84.190373] Hardware name: QEMU Ubuntu 24.04 PC v2 (i440FX + PIIX, arch_caps fix, 1996), BIOS 1.16.3-debian-1.16.3-2 04/01/2014
+[   84.190377] RIP: 0010:__vmalloc_node_range_noprof+0xd53/0x1030
+[   84.190421] Code: 94 24 98 00 00 00 4c 89 cf 4c 89 0c 24 48 81 c6 ff 0f 00 00 48 81 e6 00 f0 ff ff e8 c7 d0 09 02 4c 8b 0c 24 e9 56 fe ff ff 90 <0f> 0b 90 31 c0 e9 6c fe ff ff 48 89 ef e8 7b 03 0c 00 e9 d0 f7 ff
+[   84.190426] RSP: 0018:ffff888009947ca0 EFLAGS: 00010246
+[   84.190436] RAX: 0000000000000000 RBX: 0000000000000000 RCX: ffffe8ffffffffff
+[   84.190439] RDX: ffffc90000000000 RSI: 0000000000000001 RDI: 0000000000000000
+[   84.190441] RBP: dffffc0000000000 R08: 0000000000000cc0 R09: 8000000000000163
+[   84.190444] R10: ffffffffc03880cf R11: 0000000000000000 R12: 0000000000000000
+[   84.190446] R13: 0000200000000000 R14: 1ffff11001328fae R15: 0000000000000000
+[   84.190449] FS:  00007f1ab75ac740(0000) GS:ffff8880afc22000(0000) knlGS:0000000000000000
+[   84.190464] CS:  0010 DS: 0000 ES: 0000 CR0: 0000000080050033
+[   84.190467] CR2: 00007f1ab73aa000 CR3: 0000000004f51006 CR4: 0000000000372ef0
+[   84.190470] Call Trace:
+[   84.190473]  <TASK>
+[   84.190481]  ? kmod_ioctl+0x75/0x5e0 [kmod]
+[   84.190491]  ? __pfx___handle_mm_fault+0x10/0x10
+[   84.190499]  ? __pfx___vmalloc_node_range_noprof+0x10/0x10
+[   84.190503]  ? __might_fault+0x9d/0x120
+[   84.190512]  ? find_held_lock+0x2b/0x80
+[   84.190542]  __vmalloc_node_noprof+0x8e/0x100
+[   84.190547]  ? kmod_ioctl+0x75/0x5e0 [kmod]
+[   84.190551]  ? _copy_from_user+0x42/0xa0
+[   84.190561]  kmod_ioctl+0x75/0x5e0 [kmod]
+[   84.190565]  ? handle_mm_fault+0x174/0x460
+[   84.190572]  __x64_sys_ioctl+0x120/0x1a0
+[   84.190598]  ? lockdep_hardirqs_on_prepare+0xdc/0x190
+[   84.190604]  do_syscall_64+0xfc/0x5f0
+[   84.190645]  entry_SYSCALL_64_after_hwframe+0x77/0x7f
+[   84.190651] RIP: 0033:0x7f1ab76d3cfd
+[   84.190656] Code: 04 25 28 00 00 00 48 89 45 c8 31 c0 48 8d 45 10 c7 45 b0 10 00 00 00 48 89 45 b8 48 8d 45 d0 48 89 45 c0 b8 10 00 00 00 0f 05 <89> c2 3d 00 f0 ff ff 77 1a 48 8b 45 c8 64 48 2b 04 25 28 00 00 00
+[   84.190664] RSP: 002b:00007fff0c5a5a30 EFLAGS: 00000246 ORIG_RAX: 0000000000000010
+[   84.190669] RAX: ffffffffffffffda RBX: 0000000000000006 RCX: 00007f1ab76d3cfd
+[   84.190672] RDX: 00007fff0c5a5ad0 RSI: 0000000040106b03 RDI: 0000000000000006
+[   84.190674] RBP: 00007fff0c5a5a80 R08: 00000000ffffffff R09: 0000000000000000
+[   84.190677] R10: 0000000000000022 R11: 0000000000000246 R12: 00007fff0c5a5af4
+[   84.190679] R13: 00007fff0c5a5ae0 R14: 00007f1ab73ab000 R15: 00007fff0c5a5ad0
+[   84.190689]  </TASK>
+[   84.190806] irq event stamp: 159773
+[   84.190809] hardirqs last  enabled at (159777): [<ffffffffb19a0157>] __nbcon_atomic_flush_pending_con+0x167/0x290
+[   84.190818] hardirqs last disabled at (159780): [<ffffffffb19a0193>] __nbcon_atomic_flush_pending_con+0x1a3/0x290
+[   84.190823] softirqs last  enabled at (159770): [<ffffffffb1807e25>] __irq_exit_rcu+0x115/0x1d0
+[   84.190831] softirqs last disabled at (159761): [<ffffffffb1807e25>] __irq_exit_rcu+0x115/0x1d0
+[   84.190836] ---[ end trace 0000000000000000 ]---
+[   92.696740] Error: incorrect operation requested, returning.
+[   92.722649] Closed kmod. 
+[   92.724973] Opened kmod. 
+[   92.726167] Opened kmod. 
+[   92.728174] Opened kmod. 
+[   92.729595] Opened kmod. 
+[   92.731383] Opened kmod. 
+[   92.732876] Opened kmod. 
+[   92.734075] Opened kmod. 
+[   92.740041] Opened kmod. 
+[  101.423933] Closed kmod. 
+[  101.429596] Closed kmod. 
+[  101.446072] Closed kmod. 
+[  101.453654] Closed kmod. 
+[  101.463203] Closed kmod. 
+[  101.497365] Closed kmod. 
+[  101.508694] Closed kmod. 
+[  101.515556] Closed kmod. 
+[  101.518179] Opened kmod. 
+[  102.851328] Closed kmod. 
+[  103.000461] [*] IOCTL device teardown complete.
+[  103.000471] Goodbye, World!
+[  118.185520] kmemleak: 4228 new suspected memory leaks (see /sys/kernel/debug/kmemleak)
+RESULT: FAIL
